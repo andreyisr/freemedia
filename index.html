@@ -1,0 +1,793 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Media Hub</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #111318;
+    color: #f2f3f5;
+    font: 14px -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+header {
+    padding: 18px 22px;
+    background: #1b1e26;
+    font-size: 18px;
+    font-weight: bold;
+}
+
+button, input {
+    padding: 10px 13px;
+    border-radius: 8px;
+    border: 1px solid #414958;
+    background: #292e39;
+    color: white;
+    font: inherit;
+}
+
+button { cursor: pointer; }
+button:hover { background: #414958; }
+
+input { min-width: 100px; }
+
+.toolbar {
+    display: flex;
+    gap: 8px;
+    padding: 12px;
+    background: #1b1e26;
+    flex-wrap: wrap;
+}
+
+#address { flex: 1; }
+
+.tabs {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px 0;
+    background: #171a21;
+    flex-wrap: wrap;
+}
+
+.tab.active { background: #454d60; }
+
+section { padding: 18px; }
+
+#browserFrame {
+    width: 100%;
+    height: calc(100vh - 270px);
+    min-height: 300px;
+    border: none;
+    border-radius: 8px;
+    background: white;
+}
+
+.notice {
+    padding: 14px;
+    background: #252a34;
+    border-radius: 8px;
+    color: #c5ccd7;
+    line-height: 1.5;
+}
+
+video, #youtubePlayer {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 65vh;
+    background: black;
+    border-radius: 10px;
+    border: none;
+}
+
+#drop {
+    margin: 18px 0;
+    padding: 30px;
+    text-align: center;
+    border: 2px dashed #515b6d;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+#playlist, #youtubePlaylist {
+    display: grid;
+    gap: 7px;
+    margin-top: 12px;
+}
+
+.track {
+    text-align: left;
+    width: 100%;
+}
+
+.track.selected {
+    background: #303b50;
+    border-color: #8aa8ff;
+}
+
+.muted {
+    color: #9ba4b3;
+    font-size: 12px;
+}
+
+.search-row {
+    display: flex;
+    gap: 8px;
+    margin: 15px 0;
+}
+
+.search-row input { flex: 1; }
+
+#results {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+}
+
+.result {
+    background: #20242e;
+    border: 1px solid #414958;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.result img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+}
+
+.result-content { padding: 12px; }
+
+.result-title {
+    font-weight: bold;
+    line-height: 1.4;
+    margin-bottom: 8px;
+}
+
+.result-channel {
+    color: #9ba4b3;
+    font-size: 12px;
+    margin-bottom: 12px;
+}
+
+.result button { width: 100%; }
+
+#status {
+    color: #aab5c5;
+    margin: 12px 0;
+}
+
+#mediaView, #youtubeView { display: none; }
+
+@media(max-width:600px) {
+    .search-row { flex-wrap: wrap; }
+    .search-row input { width: 100%; }
+}
+</style>
+</head>
+
+<body>
+
+<header>LOCAL MEDIA HUB</header>
+
+<!-- WEBSITE TOOLBAR -->
+
+<div class="toolbar" id="webToolbar">
+    <button onclick="goBack()">←</button>
+    <button onclick="goForward()">→</button>
+    <button onclick="reloadPage()">↻</button>
+
+    <input id="address"
+        value="https://example.com"
+        placeholder="Enter website address..."
+        onkeydown="if(event.key==='Enter') preview()">
+
+    <button onclick="preview()">Preview</button>
+</div>
+
+<!-- NAVIGATION -->
+
+<div class="tabs">
+
+    <button class="tab active" id="webTab"
+        onclick="switchTab('web')">Website</button>
+
+    <button class="tab" id="videoTab"
+        onclick="switchTab('video')">Local Videos</button>
+
+    <button class="tab" id="youtubeTab"
+        onclick="switchTab('youtube')">YouTube</button>
+
+</div>
+
+<!-- WEBSITE -->
+
+<section id="browserView">
+
+    <p class="notice">
+        Some websites block iframe embedding. Such websites
+        cannot be displayed inside this local page.
+    </p>
+
+    <iframe id="browserFrame"
+        src="https://example.com"
+        title="Website preview"
+        referrerpolicy="strict-origin-when-cross-origin">
+    </iframe>
+
+</section>
+
+<!-- LOCAL VIDEOS -->
+
+<section id="mediaView">
+
+    <h2>Local Video Player</h2>
+
+    <video id="player" controls playsinline></video>
+
+    <div id="drop" onclick="fileInput.click()">
+        <h3>Load local videos</h3>
+        <p>Click or drag video files here</p>
+
+        <button onclick="event.stopPropagation();fileInput.click()">
+            Choose Files
+        </button>
+
+        <input id="fileInput"
+            type="file"
+            accept="video/*"
+            multiple
+            hidden>
+    </div>
+
+    <h3>Playlist</h3>
+    <div id="playlist"></div>
+
+    <p class="muted">
+        Videos are played locally. Nothing is uploaded.
+    </p>
+
+</section>
+
+<!-- YOUTUBE -->
+
+<section id="youtubeView">
+
+    <h2>YouTube</h2>
+
+    <p class="notice">
+        Search YouTube and play videos without leaving this page.
+        Search requires a YouTube Data API key.
+    </p>
+
+    <h3>Search videos</h3>
+
+    <div class="search-row">
+
+        <input id="youtubeSearch"
+            placeholder="Search YouTube..."
+            onkeydown="if(event.key==='Enter') searchYouTube()">
+
+        <button onclick="searchYouTube()">Search</button>
+
+    </div>
+
+    <details style="margin:15px 0">
+        <summary>API settings</summary>
+
+        <p class="muted">
+            Enter your Google Cloud YouTube Data API v3 key.
+        </p>
+
+        <input id="apiKey"
+            type="password"
+            placeholder="AIzaSyA7V1NJNDHvplYbz585PsfvtKkRneu3ie0"
+            style="width:100%;margin-bottom:8px">
+
+        <button onclick="saveAPIKey()">Save API key</button>
+
+        <p class="muted">
+            The key is stored locally in this browser.
+            Restrict it to YouTube Data API v3 in Google Cloud.
+        </p>
+    </details>
+
+    <div id="status"></div>
+
+    <div id="results"></div>
+
+    <hr style="border-color:#414958;margin:25px 0">
+
+    <h3>Play using a YouTube URL</h3>
+
+    <div class="search-row">
+
+        <input id="youtubeURL"
+            placeholder="Paste YouTube URL..."
+            onkeydown="if(event.key==='Enter') addYouTubeURL()">
+
+        <button onclick="addYouTubeURL()">Play</button>
+
+    </div>
+
+    <h3 id="nowPlaying">No video selected</h3>
+
+    <iframe id="youtubePlayer"
+        width="702"
+        height="395"
+        src="https://www.youtube.com/embed/lJIrF4YjHfQ"
+        title="Embed videos and playlists"
+        frameborder="0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allowfullscreen>
+    </iframe>
+
+    <h3>YouTube Playlist</h3>
+
+    <div id="youtubePlaylist"></div>
+
+</section>
+
+<script>
+
+// WEBSITE NAVIGATION
+
+const address = document.getElementById('address');
+const frame = document.getElementById('browserFrame');
+
+let history = ['https://example.com'];
+let historyIndex = 0;
+
+function getURL() {
+
+    let url = address.value.trim();
+
+    if (!url) return null;
+
+    if (!/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(url)) {
+        url = 'https://' + url;
+    }
+
+    try {
+        const parsed = new URL(url);
+
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+            return null;
+        }
+
+        return parsed.href;
+
+    } catch {
+        return null;
+    }
+}
+
+function preview() {
+
+    const url = getURL();
+
+    if (!url) {
+        alert('Invalid website address');
+        return;
+    }
+
+    address.value = url;
+    frame.src = url;
+
+    history = history.slice(0, historyIndex + 1);
+    history.push(url);
+    historyIndex++;
+}
+
+function goBack() {
+
+    if (historyIndex > 0) {
+        historyIndex--;
+        address.value = history[historyIndex];
+        frame.src = history[historyIndex];
+    }
+}
+
+function goForward() {
+
+    if (historyIndex < history.length - 1) {
+        historyIndex++;
+        address.value = history[historyIndex];
+        frame.src = history[historyIndex];
+    }
+}
+
+function reloadPage() {
+    frame.src = frame.src;
+}
+
+// TAB NAVIGATION
+
+function switchTab(tab) {
+
+    const views = {
+        web: 'browserView',
+        video: 'mediaView',
+        youtube: 'youtubeView'
+    };
+
+    Object.entries(views).forEach(([name, id]) => {
+        document.getElementById(id).style.display =
+            name === tab ? 'block' : 'none';
+    });
+
+    document.getElementById('webToolbar').style.display =
+        tab === 'web' ? 'flex' : 'none';
+
+    document.getElementById('webTab')
+        .classList.toggle('active', tab === 'web');
+
+    document.getElementById('videoTab')
+        .classList.toggle('active', tab === 'video');
+
+    document.getElementById('youtubeTab')
+        .classList.toggle('active', tab === 'youtube');
+}
+
+// LOCAL VIDEOS
+
+const player = document.getElementById('player');
+const fileInput = document.getElementById('fileInput');
+const playlist = document.getElementById('playlist');
+
+let videos = [];
+let current = -1;
+
+function addVideos(files) {
+
+    for (const file of files) {
+
+        if (!file.type.startsWith('video/')) continue;
+
+        videos.push({
+            name: file.name,
+            url: URL.createObjectURL(file)
+        });
+    }
+
+    renderPlaylist();
+
+    if (current === -1 && videos.length) {
+        playVideo(0);
+    }
+}
+
+function playVideo(index) {
+
+    if (index < 0 || index >= videos.length) return;
+
+    current = index;
+    player.src = videos[index].url;
+    player.play().catch(() => {});
+
+    renderPlaylist();
+}
+
+function renderPlaylist() {
+
+    playlist.replaceChildren();
+
+    videos.forEach((video, index) => {
+
+        const button = document.createElement('button');
+
+        button.className =
+            'track' + (index === current ? ' selected' : '');
+
+        button.textContent =
+            (index === current ? '▶ ' : '') + video.name;
+
+        button.onclick = () => playVideo(index);
+
+        playlist.appendChild(button);
+    });
+}
+
+fileInput.addEventListener('change', event => {
+    addVideos(event.target.files);
+    fileInput.value = '';
+});
+
+const drop = document.getElementById('drop');
+
+drop.addEventListener('dragover', event => {
+    event.preventDefault();
+});
+
+drop.addEventListener('drop', event => {
+    event.preventDefault();
+    addVideos(event.dataTransfer.files);
+});
+
+player.addEventListener('ended', () => {
+
+    if (current < videos.length - 1) {
+        playVideo(current + 1);
+    }
+});
+
+// YOUTUBE API
+
+const apiKeyInput = document.getElementById('apiKey');
+const results = document.getElementById('results');
+const status = document.getElementById('status');
+
+apiKeyInput.value = localStorage.getItem('youtube_api_key') || '';
+
+function saveAPIKey() {
+
+    const key = apiKeyInput.value.trim();
+
+    if (!key) {
+        alert('Enter an API key first.');
+        return;
+    }
+
+    localStorage.setItem('youtube_api_key', key);
+
+    status.textContent = 'API key saved locally.';
+}
+
+function getAPIKey() {
+    return apiKeyInput.value.trim();
+}
+
+async function searchYouTube() {
+
+    const query =
+        document.getElementById('youtubeSearch').value.trim();
+
+    const key = getAPIKey();
+
+    if (!query) {
+        status.textContent = 'Enter a search term.';
+        return;
+    }
+
+    if (!key) {
+        status.textContent =
+            'Add a YouTube Data API key in API settings first.';
+        return;
+    }
+
+    status.textContent = 'Searching YouTube...';
+    results.replaceChildren();
+
+    try {
+
+        const endpoint =
+            'https://www.googleapis.com/youtube/v3/search?' +
+            new URLSearchParams({
+                part: 'snippet',
+                type: 'video',
+                maxResults: '20',
+                q: query,
+                key: key
+            });
+
+        const response = await fetch(endpoint);
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error?.message || 'YouTube API request failed.'
+            );
+        }
+
+        results.replaceChildren();
+
+        if (!data.items || data.items.length === 0) {
+            status.textContent = 'No results found.';
+            return;
+        }
+
+        status.textContent =
+            'Found ' + data.items.length + ' videos.';
+
+        data.items.forEach(item => {
+
+            const id = item.id.videoId;
+            const snippet = item.snippet;
+
+            const card = document.createElement('div');
+            card.className = 'result';
+
+            const image = document.createElement('img');
+
+            image.src =
+                snippet.thumbnails.medium?.url ||
+                snippet.thumbnails.default.url;
+
+            image.alt = snippet.title;
+
+            const content = document.createElement('div');
+            content.className = 'result-content';
+
+            const title = document.createElement('div');
+            title.className = 'result-title';
+            title.textContent = snippet.title;
+
+            const channel = document.createElement('div');
+            channel.className = 'result-channel';
+            channel.textContent = snippet.channelTitle;
+
+            const button = document.createElement('button');
+            button.textContent = '▶ Play video';
+
+            button.addEventListener('click', () => {
+                addYouTubeVideo(id, snippet.title);
+            });
+
+            content.append(title, channel, button);
+            card.append(image, content);
+            results.appendChild(card);
+        });
+
+    } catch (error) {
+
+        status.textContent = 'Error: ' + error.message;
+
+    }
+}
+
+// YOUTUBE PLAYLIST
+
+const youtubePlayer =
+    document.getElementById('youtubePlayer');
+
+const youtubePlaylist =
+    document.getElementById('youtubePlaylist');
+
+const nowPlaying =
+    document.getElementById('nowPlaying');
+
+let youtubeVideos = [];
+let currentYouTube = -1;
+
+function getYouTubeID(input) {
+
+    try {
+
+        const url = new URL(input.trim());
+
+        const host = url.hostname.replace(/^www\./, '');
+
+        let id = null;
+
+        if (host === 'youtu.be') {
+            id = url.pathname.split('/').filter(Boolean)[0];
+        }
+
+        else if (
+            host === 'youtube.com' ||
+            host === 'm.youtube.com' ||
+            host === 'youtube-nocookie.com'
+        ) {
+
+            if (url.pathname === '/watch') {
+                id = url.searchParams.get('v');
+            }
+
+            else if (
+                url.pathname.startsWith('/embed/') ||
+                url.pathname.startsWith('/shorts/') ||
+                url.pathname.startsWith('/live/')
+            ) {
+                id = url.pathname.split('/')[2];
+            }
+        }
+
+        return id && /^[a-zA-Z0-9_-]{11}$/.test(id)
+            ? id
+            : null;
+
+    } catch {
+        return null;
+    }
+}
+
+function addYouTubeURL() {
+
+    const input =
+        document.getElementById('youtubeURL').value.trim();
+
+    const id = getYouTubeID(input);
+
+    if (!id) {
+        alert('Invalid YouTube URL.');
+        return;
+    }
+
+    addYouTubeVideo(id, 'YouTube video');
+    document.getElementById('youtubeURL').value = '';
+}
+
+function addYouTubeVideo(id, title) {
+
+    const existing = youtubeVideos.findIndex(
+        video => video.id === id
+    );
+
+    if (existing !== -1) {
+        playYouTubeVideo(existing);
+        return;
+    }
+
+    youtubeVideos.push({
+        id: id,
+        name: title || 'YouTube video'
+    });
+
+    playYouTubeVideo(youtubeVideos.length - 1);
+}
+
+function playYouTubeVideo(index) {
+
+    if (index < 0 || index >= youtubeVideos.length) return;
+
+    currentYouTube = index;
+
+    const video = youtubeVideos[index];
+
+    nowPlaying.textContent = 'Now playing: ' + video.name;
+
+    youtubePlayer.src =
+        'https://www.youtube-nocookie.com/embed/' +
+        encodeURIComponent(video.id);
+
+    renderYouTubePlaylist();
+}
+
+function renderYouTubePlaylist() {
+
+    youtubePlaylist.replaceChildren();
+
+    youtubeVideos.forEach((video, index) => {
+
+        const button = document.createElement('button');
+
+        button.className =
+            'track' +
+            (index === currentYouTube ? ' selected' : '');
+
+        button.textContent =
+            (index === currentYouTube ? '▶ ' : '') +
+            video.name;
+
+        button.onclick = () => playYouTubeVideo(index);
+
+        youtubePlaylist.appendChild(button);
+    });
+}
+
+// CLEANUP
+
+window.addEventListener('beforeunload', () => {
+
+    videos.forEach(video => {
+        URL.revokeObjectURL(video.url);
+    });
+
+});
+
+</script>
+
+</body>
+</html>
+
+
