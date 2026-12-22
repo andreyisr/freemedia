@@ -165,7 +165,49 @@ video, #youtubePlayer {
     margin: 12px 0;
 }
 
-#mediaView, #youtubeView { display: none; }
+#mediaView, #youtubeView, #recommendationView { display: none; }
+
+
+#recommendationView { display: none; }
+#recommendationStatus { color: #aab5c5; margin: 12px 0; line-height: 1.5; }
+#recommendationResults {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+}
+.recommendation-card {
+    background: #20242e;
+    border: 1px solid #414958;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.recommendation-card img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+}
+.recommendation-card .result-content { padding: 12px; }
+.recommendation-card button { width: 100%; }
+.recommendation-settings {
+    background: #20242e;
+    border: 1px solid #414958;
+    border-radius: 10px;
+    padding: 14px;
+    margin: 14px 0;
+}
+.recommendation-settings input { width: 100%; margin: 6px 0 10px; }
+.recommendation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.interest-tags { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+.interest-tag {
+    border: 1px solid #414958;
+    background: #292e39;
+    color: #dce3ee;
+    border-radius: 999px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
 
 @media(max-width:600px) {
     .search-row { flex-wrap: wrap; }
@@ -206,6 +248,9 @@ video, #youtubePlayer {
     <button class="tab" id="youtubeTab"
         onclick="switchTab('youtube')">YouTube</button>
 
+    <button class="tab" id="recommendationTab"
+        onclick="switchTab('recommendations')">For You</button>
+
 </div>
 
 <!-- WEBSITE -->
@@ -220,9 +265,7 @@ video, #youtubePlayer {
     <iframe id="browserFrame"
         src="https://example.com"
         title="Website preview"
-        referrerpolicy="strict-origin-when-cross-origin"
-        allow="fullscreen"
-        allowfullscreen>
+        referrerpolicy="strict-origin-when-cross-origin">
     </iframe>
 
 </section>
@@ -323,9 +366,13 @@ video, #youtubePlayer {
     <h3 id="nowPlaying">No video selected</h3>
 
     <iframe id="youtubePlayer"
-        title="YouTube Player"
+        width="702"
+        height="395"
+        src="https://www.youtube.com/embed/lJIrF4YjHfQ"
+        title="Embed videos and playlists"
+        frameborder="0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         referrerpolicy="strict-origin-when-cross-origin"
-        allow="fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowfullscreen>
     </iframe>
 
@@ -335,6 +382,52 @@ video, #youtubePlayer {
 
 </section>
 
+
+<!-- PERSONALIZED RECOMMENDATIONS -->
+
+<section id="recommendationView">
+
+    <h2>Recommended for you</h2>
+
+    <p class="notice">
+        Connect your Google account to create recommendations from your YouTube
+        subscriptions, liked videos and playlists. This page requests read-only
+        YouTube access. Your access token stays in memory and is not saved.
+    </p>
+
+    <div class="recommendation-settings">
+        <h3>Google account connection</h3>
+        <label for="googleClientId" class="muted">Google OAuth Client ID</label>
+        <input id="googleClientId" type="text"
+            placeholder="1234567890-abc123.apps.googleusercontent.com"
+            autocomplete="off" spellcheck="false">
+
+        <div class="recommendation-actions">
+            <button onclick="saveGoogleClientId()">Save Client ID</button>
+            <button onclick="connectYouTubeAccount()">Connect YouTube</button>
+            <button onclick="disconnectYouTubeAccount()">Disconnect</button>
+        </div>
+        <p class="muted">
+            Your Client ID is not a password. Never put a Client Secret in this page.
+            The page must be opened from your configured HTTPS website address.
+        </p>
+    </div>
+
+    <div id="recommendationStatus" role="status">
+        Not connected. Save your OAuth Client ID, then connect your YouTube account.
+    </div>
+
+    <div id="recommendationInterests"></div>
+
+    <div class="recommendation-actions">
+        <button onclick="loadYouTubeRecommendations()">Refresh recommendations</button>
+    </div>
+
+    <div id="recommendationResults"></div>
+
+</section>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 
 // WEBSITE NAVIGATION
@@ -415,7 +508,8 @@ function switchTab(tab) {
     const views = {
         web: 'browserView',
         video: 'mediaView',
-        youtube: 'youtubeView'
+        youtube: 'youtubeView',
+        recommendations: 'recommendationView'
     };
 
     Object.entries(views).forEach(([name, id]) => {
@@ -434,6 +528,9 @@ function switchTab(tab) {
 
     document.getElementById('youtubeTab')
         .classList.toggle('active', tab === 'youtube');
+
+    document.getElementById('recommendationTab')
+        .classList.toggle('active', tab === 'recommendations');
 }
 
 // LOCAL VIDEOS
@@ -772,6 +869,355 @@ function renderYouTubePlaylist() {
         youtubePlaylist.appendChild(button);
     });
 }
+
+
+// YOUTUBE ACCOUNT RECOMMENDATIONS
+// Uses Google Identity Services and the read-only YouTube Data API scope.
+// Access tokens are deliberately kept in memory only, never localStorage.
+
+const googleClientIdInput = document.getElementById('googleClientId');
+const recommendationStatus = document.getElementById('recommendationStatus');
+const recommendationResults = document.getElementById('recommendationResults');
+const recommendationInterests = document.getElementById('recommendationInterests');
+
+googleClientIdInput.value = localStorage.getItem('youtube_oauth_client_id') || '';
+
+let youtubeAccessToken = null;
+let googleTokenClient = null;
+let recommendationBusy = false;
+
+function saveGoogleClientId() {
+    const clientId = googleClientIdInput.value.trim();
+
+    if (!clientId || !clientId.endsWith('.apps.googleusercontent.com')) {
+        recommendationStatus.textContent = 'Enter a valid Google OAuth Web Client ID.';
+        return;
+    }
+
+    localStorage.setItem('youtube_oauth_client_id', clientId);
+    recommendationStatus.textContent = 'OAuth Client ID saved in this browser.';
+}
+
+function setRecommendationStatus(message) {
+    recommendationStatus.textContent = message;
+}
+
+function connectYouTubeAccount() {
+    const clientId = googleClientIdInput.value.trim();
+
+    if (!clientId) {
+        setRecommendationStatus('Enter and save your Google OAuth Client ID first.');
+        return;
+    }
+
+    if (!location.protocol.startsWith('http')) {
+        setRecommendationStatus(
+            'Google OAuth will not work from a file:// address. Open this same HTML app from its configured HTTPS GitHub Pages address.'
+        );
+        return;
+    }
+
+    if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        setRecommendationStatus('Google authorization is still loading. Wait a moment and try again.');
+        return;
+    }
+
+    googleTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/youtube.readonly',
+        callback: async (response) => {
+            if (response.error) {
+                setRecommendationStatus('Google authorization failed: ' + response.error);
+                return;
+            }
+
+            youtubeAccessToken = response.access_token;
+            setRecommendationStatus('Connected. Reading your YouTube subscriptions, liked videos and playlists...');
+            await loadYouTubeRecommendations();
+        },
+        error_callback: (error) => {
+            setRecommendationStatus(
+                'Google sign-in popup failed: ' + (error.message || error.type || 'unknown error')
+            );
+        }
+    });
+
+    // Google opens its own authorization popup. The app itself stays on this page.
+    googleTokenClient.requestAccessToken();
+}
+
+function disconnectYouTubeAccount() {
+    const oldToken = youtubeAccessToken;
+    youtubeAccessToken = null;
+    recommendationResults.replaceChildren();
+    recommendationInterests.replaceChildren();
+
+    if (oldToken && window.google?.accounts?.oauth2) {
+        google.accounts.oauth2.revoke(oldToken, () => {
+            setRecommendationStatus('Disconnected. The access token was revoked.');
+        });
+    } else {
+        setRecommendationStatus('Disconnected. No access token is currently active.');
+    }
+}
+
+async function youtubeAccountRequest(resource, params = {}) {
+    if (!youtubeAccessToken) {
+        throw new Error('Connect your YouTube account first.');
+    }
+
+    const key = getAPIKey();
+    if (!key) {
+        throw new Error('Save your YouTube Data API key in the YouTube tab first.');
+    }
+
+    const query = new URLSearchParams({ ...params, key });
+    const response = await fetch(
+        'https://www.googleapis.com/youtube/v3/' + resource + '?' + query.toString(),
+        {
+            headers: {
+                Authorization: 'Bearer ' + youtubeAccessToken
+            }
+        }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        if (response.status === 401) {
+            youtubeAccessToken = null;
+            throw new Error('Your Google access token expired. Connect your account again.');
+        }
+        throw new Error(data.error?.message || 'YouTube API request failed.');
+    }
+
+    return data;
+}
+
+function extractInterestWords(text) {
+    const stopWords = new Set([
+        'about','after','again','also','and','are','best','but','can','channel',
+        'could','day','did','for','from','get','how','into','its','just','like',
+        'made','make','more','new','not','now','off','one','our','out','over',
+        'part','some','that','the','their','them','then','there','these','this',
+        'through','time','too','two','use','using','very','was','way','what',
+        'when','where','which','who','why','with','you','your','video','videos',
+        'official','full','episode','episodes','hd','4k'
+    ]);
+
+    return (text || '')
+        .toLowerCase()
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(word => word.length >= 3 && !stopWords.has(word));
+}
+
+async function loadYouTubeRecommendations() {
+    if (!youtubeAccessToken) {
+        setRecommendationStatus('Connect your Google account first.');
+        return;
+    }
+    if (recommendationBusy) return;
+    recommendationBusy = true;
+    recommendationResults.replaceChildren();
+    recommendationInterests.replaceChildren();
+    setRecommendationStatus('Loading account data...');
+
+    try {
+        const [subscriptionsData, likedData, playlistsData] = await Promise.all([
+            youtubeAccountRequest('subscriptions', {
+                part: 'snippet',
+                mine: 'true',
+                maxResults: '50'
+            }),
+            youtubeAccountRequest('videos', {
+                part: 'snippet',
+                myRating: 'like',
+                maxResults: '50'
+            }),
+            youtubeAccountRequest('playlists', {
+                part: 'snippet',
+                mine: 'true',
+                maxResults: '50'
+            })
+        ]);
+
+        const subscriptions = subscriptionsData.items || [];
+        const likedVideos = likedData.items || [];
+        const playlists = playlistsData.items || [];
+
+        const playlistSamples = await Promise.all(
+            playlists.slice(0, 4).map(async playlist => {
+                try {
+                    const data = await youtubeAccountRequest('playlistItems', {
+                        part: 'snippet',
+                        playlistId: playlist.id,
+                        maxResults: '15'
+                    });
+                    return data.items || [];
+                } catch (error) {
+                    console.warn('Could not read playlist:', playlist.snippet?.title, error);
+                    return [];
+                }
+            })
+        );
+
+        const wordScores = new Map();
+        const addWords = (text, weight) => {
+            extractInterestWords(text).forEach(word => {
+                wordScores.set(word, (wordScores.get(word) || 0) + weight);
+            });
+        };
+
+        subscriptions.forEach(item => {
+            addWords(item.snippet?.title, 1.5);
+            addWords(item.snippet?.description, 0.3);
+        });
+
+        likedVideos.forEach(item => {
+            addWords(item.snippet?.title, 2.5);
+            addWords(item.snippet?.description, 0.5);
+            addWords(item.snippet?.channelTitle, 1);
+        });
+
+        playlists.forEach(item => {
+            addWords(item.snippet?.title, 3);
+            addWords(item.snippet?.description, 0.5);
+        });
+
+        playlistSamples.flat().forEach(item => {
+            addWords(item.snippet?.title, 2);
+            addWords(item.snippet?.videoOwnerChannelTitle, 1);
+        });
+
+        const topInterests = [...wordScores.entries()]
+            .filter(([word, score]) => score >= 2)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([word]) => word);
+
+        const interestLabel = document.createElement('div');
+        const interestHeading = document.createElement('h3');
+        interestHeading.textContent = 'Topics inferred from your account';
+        interestLabel.appendChild(interestHeading);
+
+        const tagContainer = document.createElement('div');
+        tagContainer.className = 'interest-tags';
+
+        if (topInterests.length) {
+            topInterests.forEach(word => {
+                const tag = document.createElement('span');
+                tag.className = 'interest-tag';
+                tag.textContent = word;
+                tagContainer.appendChild(tag);
+            });
+        } else {
+            const empty = document.createElement('p');
+            empty.className = 'muted';
+            empty.textContent = 'Not enough account data to infer topics yet.';
+            tagContainer.appendChild(empty);
+        }
+
+        interestLabel.appendChild(tagContainer);
+        recommendationInterests.appendChild(interestLabel);
+
+        setRecommendationStatus(
+            'Read ' + subscriptions.length + ' subscriptions, ' +
+            likedVideos.length + ' liked videos and ' +
+            playlists.length + ' playlists. Finding related videos...'
+        );
+
+        if (!topInterests.length) {
+            setRecommendationStatus('Account data loaded, but there were not enough useful topic keywords to generate recommendations.');
+            return;
+        }
+
+        // Search results are public video metadata. Each search.list call uses quota.
+        const searchTerms = topInterests.slice(0, 4);
+        const searches = await Promise.all(searchTerms.map(async term => {
+            const params = new URLSearchParams({
+                part: 'snippet',
+                type: 'video',
+                maxResults: '8',
+                q: term,
+                key: getAPIKey()
+            });
+
+            const response = await fetch(
+                'https://www.googleapis.com/youtube/v3/search?' + params.toString()
+            );
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error?.message || 'Recommendation search failed.');
+            }
+            return data.items || [];
+        }));
+
+        const likedIds = new Set(likedVideos.map(video => video.id));
+        const seen = new Set();
+        const candidates = searches.flat().filter(item => {
+            const id = item.id?.videoId;
+            if (!id || seen.has(id) || likedIds.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+
+        recommendationResults.replaceChildren();
+
+        if (!candidates.length) {
+            setRecommendationStatus('No new recommendations found. Try refreshing later.');
+            return;
+        }
+
+        candidates.forEach(item => {
+            const id = item.id.videoId;
+            const snippet = item.snippet || {};
+            const card = document.createElement('div');
+            card.className = 'recommendation-card';
+
+            const image = document.createElement('img');
+            image.src = snippet.thumbnails?.medium?.url ||
+                        snippet.thumbnails?.default?.url || '';
+            image.alt = snippet.title || 'Video thumbnail';
+            image.loading = 'lazy';
+
+            const content = document.createElement('div');
+            content.className = 'result-content';
+
+            const title = document.createElement('div');
+            title.className = 'result-title';
+            title.textContent = snippet.title || 'Untitled video';
+
+            const channel = document.createElement('div');
+            channel.className = 'result-channel';
+            channel.textContent = snippet.channelTitle || 'Unknown channel';
+
+            const button = document.createElement('button');
+            button.textContent = '▶ Play video';
+            button.addEventListener('click', () => {
+                switchTab('youtube');
+                addYouTubeVideo(id, snippet.title || 'Recommended video');
+            });
+
+            content.append(title, channel, button);
+            card.append(image, content);
+            recommendationResults.appendChild(card);
+        });
+
+        setRecommendationStatus(
+            'Generated ' + candidates.length + ' recommendations using your account data. ' +
+            'This is a local keyword-based recommender, not YouTube’s own recommendation algorithm.'
+        );
+
+    } catch (error) {
+        setRecommendationStatus('Error: ' + error.message);
+    } finally {
+        recommendationBusy = false;
+    }
+}
+
 
 // CLEANUP
 
